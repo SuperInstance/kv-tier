@@ -1,0 +1,94 @@
+# CI for kv-tier — the gates the crate promises, enforced by the repo.
+#
+# Before this file the repo had NO Actions at all:
+#   gh api repos/SuperInstance/kv-tier/contents/.github/workflows -> 404 Not Found
+# so every push to kv-tier ran ZERO checks. kv-tier is the park/restore tier
+# for large binary blobs (LLM KV caches first): a 4KiB-grain io_uring block
+# store on raw syscalls, sha256-per-block receipts, a hash-chained journal and
+# LRU eviction with tombstones. A break in the ring setup, the alignment grain
+# or the journal chain would have been found by the fleet with a damaged cache
+# on disk — the worst place to find it.
+#
+# WHY THIS RUNS ON THE ARM RUNNER (ubuntu-24.04-arm), NOT ubuntu-24.04:
+# kv-tier issues its syscalls by hand. src/uring.rs uses inline
+# core::arch::asm! with the aarch64 register names (inlateout("x8") for the
+# syscall number, x0..x5 for the arguments) and the asm-generic/aarch64
+# syscall numbers (SYS_OPENAT=56, SYS_MMAP=222, SYS_IO_URING_SETUP=425).
+# There is no cfg(target_arch) guard: the crate does not merely *run* on
+# aarch64, it does not *compile* anywhere else — the x86_64 stock runner
+# cannot build it at all. The suite exercises real io_uring (setup, enter,
+# register, OP_WRITE/OP_READ, O_DIRECT cold reads), which needs a real aarch64
+# kernel, not a cross compile and not an emulator.
+# So this crate is gated on the GitHub-hosted ARM64 image, label
+# ubuntu-24.04-arm (actions/runner-images README, "Ubuntu 24.04 Arm64";
+# free for public repositories, and this repository is public). Every other
+# crate in the fleet stays on ubuntu-24.04 — this is the crate's own
+# architecture speaking, not a fleet-wide change of runner.
+#
+# House shape (inherited from erised-exocortex/.github/workflows/ci.yml; do not
+# invent a new one):
+#   qroom-build/.github/workflows/ci.yml -> lint / test / msrv, permissions: contents: read
+#   garden-rust/.github/workflows/rust.yml -> the runner's own rustup
+#
+# Rules this file obeys:
+#   * NO third-party actions. rust-lang/simple-setup-rust does not exist — it is
+#     a phantom — and the runners ship rustup, so the MSRV toolchain is
+#     installed with `rustup toolchain install 1.74.0`. The only actions
+#     referenced here are actions/checkout@v7 and actions/cache@v6; each is a
+#     first-party action whose major tag was verified to resolve and to have a
+#     published release (gh api repos/actions/<action>/git/ref/tags/<major> and
+#     gh api repos/actions/<action>/releases/latest): checkout v7 -> v7.0.1
+#     (2026-07-20), cache v6 -> v6.1.0 (2026-06-26). The v4 pins the older
+#     sibling repos still carry are deprecated (Node 20); the runners now force
+#     them onto Node 24.
+#   * MSRV 1.74.0 is the crate's own declared rust-version (read from Cargo.toml,
+#     not invented).
+#   * -D warnings is never weakened. If the runner's clippy is stricter than a
+#     local toolchain, the CODE gets fixed, not the gate.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    name: fmt + clippy
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+      - name: cargo clippy -D warnings
+        run: cargo clippy --all-targets --locked -- -D warnings
+
+  test:
+    name: tests
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: cargo test
+        run: cargo test --locked
+
+  msrv:
+    name: MSRV 1.74.0
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v7
+      - name: cache cargo downloads (a no-op today — this crate has zero
+            external dependencies, so --locked never touches a registry)
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: msrv-1.74.0-${{ runner.os }}-${{ hashFiles('Cargo.lock') }}
+      - name: install the declared MSRV toolchain (runner rustup; no third-party actions)
+        run: rustup toolchain install 1.74.0 --profile minimal
+      - name: cargo +1.74.0 test
+        run: cargo +1.74.0 test --locked

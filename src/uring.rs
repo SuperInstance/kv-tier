@@ -347,20 +347,6 @@ struct Iovec {
     len: u64,
 }
 
-// ABI size pins — a layout mistake must fail the test suite, not corrupt a
-// KV cache at 3 a.m.
-#[cfg(test)]
-mod abi_tests {
-    use super::*;
-    #[test]
-    fn abi_sizes() {
-        assert_eq!(std::mem::size_of::<Sqe>(), 64);
-        assert_eq!(std::mem::size_of::<Cqe>(), 16);
-        assert_eq!(std::mem::size_of::<Params>(), 120);
-        assert_eq!(std::mem::size_of::<Iovec>(), 16);
-    }
-}
-
 /// Zeroed `Params`.
 fn zeroed_params() -> Params {
     // SAFETY: Params is repr(C) all-integer/POD; every field is valid at 0.
@@ -923,4 +909,18 @@ impl Drop for AlignedBuf {
 /// Human-readable errno suffix for receipts/errors.
 pub fn errno_str(e: &SysErr) -> String {
     format!("{} ({})", e, errno_name(e.errno))
+}
+
+// ABI size pins — a layout mistake must fail the test suite, not corrupt a
+// KV cache at 3 a.m.
+#[cfg(test)]
+mod abi_tests {
+    use super::*;
+    #[test]
+    fn abi_sizes() {
+        assert_eq!(std::mem::size_of::<Sqe>(), 64);
+        assert_eq!(std::mem::size_of::<Cqe>(), 16);
+        assert_eq!(std::mem::size_of::<Params>(), 120);
+        assert_eq!(std::mem::size_of::<Iovec>(), 16);
+    }
 }

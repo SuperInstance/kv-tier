@@ -1,0 +1,20 @@
+[package]
+name = "kv-tier"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.74"
+license = "MIT OR Apache-2.0"
+authors = ["SuperInstance (Casey DiGennaro)"]
+description = "Zero-dep park/restore tier for large binary blobs (LLM KV caches first): 4KiB-grain io_uring block store on raw aarch64 syscalls, sha256-per-block receipts, hash-chained journal, LRU eviction with tombstones, warm buffered-resume default + O_DIRECT cold path"
+repository = "https://github.com/SuperInstance/kv-tier"
+documentation = "https://docs.rs/kv-tier"
+readme = "README.md"
+keywords = ["io-uring", "kv-cache", "llm", "storage", "zero-dependency"]
+categories = ["command-line-utilities", "caching", "filesystem"]
+
+[[bin]]
+name = "kv-tier"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 2
